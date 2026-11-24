@@ -391,12 +391,12 @@
 
     // Touch
     let touchStartY = 0;
-    let touchStartX = 0;
+    let touchMoved = false;
 
     canvas.addEventListener('touchstart', (e) => {
         if (e.target === canvas) {
             touchStartY = e.touches[0].clientY;
-            touchStartX = e.touches[0].clientX;
+            touchMoved = false;
         }
     }, {passive: false});
 
@@ -407,13 +407,14 @@
             const diff = touchY - touchStartY;
             movePlayer(diff);
             touchStartY = touchY;
+            touchMoved = true;
         }
     }, {passive: false});
 
     canvas.addEventListener('touchend', (e) => {
         if (e.target === canvas) {
-            // Tap logic
-            movePlayer(-80); // Default jump up on tap
+            // Only tap (not drag) triggers the default jump
+            if (!touchMoved) movePlayer(-80);
         }
     }, {passive: false});
 
@@ -550,13 +551,12 @@
         // Vignette intensity
         vignetteEl.style.opacity = Math.min((speed - 8) * 0.05, 0.6);
 
-        // Combo system
+        // Combo system — comboTimer counts down after each passed obstacle
         comboTimer--;
         if (comboTimer <= 0) {
             combo = 0;
             comboDisplay.classList.remove('show');
         } else {
-            combo++;
             comboDisplay.innerText = `COMBO x${combo}`;
             comboDisplay.classList.add('show');
         }
@@ -598,6 +598,9 @@
             // Close call detection — flash when obstacle passes player
             if (!obs.passed && obs.x < player.x - obs.size / 2) {
                 obs.passed = true;
+                // Each cleanly dodged obstacle extends the combo window (~1.5s)
+                combo++;
+                comboTimer = 90;
                 if (dist < minDist * 2.5) {
                     closeCallTimer = 8;
                 }
