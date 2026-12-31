@@ -1,842 +1,807 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Neon Dasher</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Neon Dasher</title>
+<meta name="description" content="Neon Dasher — a fast, single-file browser arcade game. Dodge the red shapes, grab the gold orbs, chase the combo.">
+<meta name="theme-color" content="#030308">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030308'/%3E%3Ccircle cx='13' cy='16' r='6' fill='%2300e5ff'/%3E%3Cpath d='M24 8 L29 16 L24 24 L21 16 Z' fill='%23ff3355'/%3E%3C/svg%3E">
+<style>
+    :root {
+        --cyan: #00e5ff;
+        --red: #ff3355;
+        --gold: #ffcf3f;
+        --ink: #e8f6ff;
+        --dim: #9db4c6;
+        --panel: rgba(4, 8, 18, 0.82);
+        --line: rgba(0, 229, 255, 0.35);
+        --hud-top: max(14px, env(safe-area-inset-top));
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
+    body {
+        background: #030308;
+        overflow: hidden;
+        font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+        color: var(--ink);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    canvas { display: block; cursor: crosshair; }
 
-        body {
-            background-color: #000;
-            overflow: hidden;
-            font-family: 'Courier New', Courier, monospace;
-            touch-action: none;
-            user-select: none;
-            -webkit-user-select: none;
-        }
+    /* ---------- HUD ---------- */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+    #score-display {
+        position: absolute; top: var(--hud-top); left: calc(16px + env(safe-area-inset-left));
+        color: var(--cyan); font-size: clamp(18px, 3.5vw, 26px); font-weight: 700; letter-spacing: 1px;
+        text-shadow: 0 0 10px rgba(0, 229, 255, .8);
+    }
+    #score-display.bump { animation: bump .18s ease; }
+    @keyframes bump { 40% { transform: scale(1.18); } }
+    #best-display {
+        position: absolute; top: var(--hud-top); right: calc(16px + env(safe-area-inset-right));
+        color: var(--dim); font-size: clamp(13px, 2.5vw, 17px); font-weight: 700; letter-spacing: 1px;
+    }
+    #best-display .new-best { color: var(--gold); text-shadow: 0 0 10px rgba(255, 207, 63, .8); }
+    #speed-meter {
+        position: absolute; top: calc(var(--hud-top) + 6px); left: 50%; transform: translateX(-50%);
+        display: flex; align-items: center; gap: 8px;
+    }
+    #speed-meter .label { color: var(--dim); font-size: 11px; letter-spacing: 2px; }
+    #speed-meter .bar {
+        width: clamp(80px, 22vw, 140px); height: 7px; background: rgba(255,255,255,.08);
+        border: 1px solid rgba(255,255,255,.18); border-radius: 4px; overflow: hidden;
+    }
+    #speed-fill { height: 100%; width: 0%; background: var(--cyan); border-radius: 4px; }
+    @media (max-width: 560px) {
+        #speed-meter { top: calc(var(--hud-top) + 34px); }
+        #speed-meter .label { display: none; }
+    }
+    #combo-display {
+        position: absolute; top: 16%; left: 50%; transform: translateX(-50%);
+        color: var(--gold); font-size: clamp(22px, 5vw, 40px); font-weight: 800; letter-spacing: 2px;
+        text-shadow: 0 0 18px rgba(255, 207, 63, .75); opacity: 0; transition: opacity .25s ease;
+        white-space: nowrap;
+    }
+    #combo-display.show { opacity: 1; }
+    #tier-banner {
+        position: absolute; top: 30%; left: 50%; transform: translateX(-50%);
+        font-size: clamp(26px, 6vw, 48px); font-weight: 800; letter-spacing: 6px; white-space: nowrap;
+        opacity: 0; transition: opacity .3s ease;
+    }
+    #tier-banner.show { opacity: 1; }
+    #speed-badge {
+        position: absolute; bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left));
+        color: var(--dim); font-size: 12px; letter-spacing: 1px;
+    }
+    #vignette {
+        position: fixed; inset: 0; pointer-events: none; z-index: 2;
+        background: radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,.65) 100%);
+        opacity: 0;
+    }
+    #flash {
+        position: fixed; inset: 0; pointer-events: none; z-index: 2;
+        background: rgba(255,255,255,.14); opacity: 0;
+    }
+    #mute-btn {
+        position: fixed; z-index: 6; bottom: calc(12px + env(safe-area-inset-bottom)); right: calc(14px + env(safe-area-inset-right));
+        pointer-events: auto; padding: 9px 14px; border-radius: 999px;
+        background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.22); color: var(--ink);
+        font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 1px; cursor: pointer;
+    }
+    #mute-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 
-        canvas {
-            display: block;
-        }
-
-        #ui-layer {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            text-align: center;
-        }
-
-        #score-display {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            color: #0ff;
-            font-size: 24px;
-            font-weight: bold;
-            text-shadow: 0 0 10px #0ff, 0 0 20px #0ff;
-            transition: transform 0.2s ease;
-        }
-
-        #score-display.bump {
-            transform: scale(1.2);
-        }
-
-        #best-display {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            color: #f22;
-            font-size: 18px;
-            font-weight: bold;
-            text-shadow: 0 0 10px #f22;
-        }
-
-        #start-screen, #game-over-screen {
-            background: rgba(0, 0, 0, 0.85);
-            padding: 40px 48px;
-            border-radius: 16px;
-            border: 1px solid #333;
-            box-shadow: 0 0 30px rgba(0, 255, 255, 0.15), inset 0 0 20px rgba(0,255,255,0.05);
-            pointer-events: auto;
-            max-width: 90vw;
-            animation: fadeIn 0.5s ease;
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(20px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        h1 {
-            color: #fff;
-            font-size: 36px;
-            margin-bottom: 14px;
-            letter-spacing: 2px;
-            text-shadow: 0 0 15px #0ff, 0 0 30px #0ff;
-        }
-
-        p {
-            color: #aaa;
-            font-size: 16px;
-            line-height: 1.6;
-        }
-
-        .controls {
-            color: #666;
-            font-size: 13px;
-            margin-top: 16px;
-            padding-top: 16px;
-            border-top: 1px solid #222;
-            line-height: 1.7;
-        }
-
-        .highlight {
-            color: #0ff;
-            font-weight: bold;
-        }
-
-        .danger { color: #f22; }
-
-        .btn {
-            margin-top: 24px;
-            padding: 14px 36px;
-            font-size: 18px;
-            font-family: inherit;
-            font-weight: bold;
-            letter-spacing: 2px;
-            background: transparent;
-            color: #0ff;
-            border: 2px solid #0ff;
-            border-radius: 8px;
-            cursor: pointer;
-            pointer-events: auto;
-            touch-action: manipulation;
-            transition: background 0.15s, color 0.15s, box-shadow 0.15s;
-            box-shadow: 0 0 10px rgba(0, 255, 255, 0.3), inset 0 0 10px rgba(0,255,255,0.1);
-        }
-
-        .btn:hover {
-            background: #0ff;
-            color: #000;
-            box-shadow: 0 0 20px #0ff;
-        }
-
-        .btn:active {
-            background: #0ff;
-            color: #000;
-        }
-
-        .hidden {
-            display: none !important;
-        }
-
-        #combo-display {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            color: #ff0;
-            font-size: 48px;
-            font-weight: bold;
-            text-shadow: 0 0 20px #ff0, 0 0 40px #ff0;
-            opacity: 0;
-            transition: opacity 0.3s ease;
-            pointer-events: none;
-        }
-
-        #combo-display.show {
-            opacity: 1;
-        }
-
-        #speed-meter {
-            position: absolute;
-            top: 24px;
-            left: 50%;
-            transform: translateX(-50%);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            pointer-events: none;
-        }
-
-        #speed-meter .label {
-            color: #888;
-            font-size: 12px;
-            letter-spacing: 1px;
-        }
-
-        #speed-meter .bar {
-            width: 120px;
-            height: 6px;
-            background: #222;
-            border-radius: 3px;
-            overflow: hidden;
-            border: 1px solid #333;
-        }
-
-        #speed-meter .fill {
-            height: 100%;
-            width: 0%;
-            background: #0ff;
-            border-radius: 3px;
-            transition: width 0.3s ease, background 0.5s ease;
-            box-shadow: 0 0 6px #0ff;
-        }
-
-        #speed-tier {
-            position: absolute;
-            top: 18px;
-            left: 50%;
-            transform: translateX(-50%) translateY(-24px);
-            color: #0ff;
-            font-size: 11px;
-            letter-spacing: 2px;
-            opacity: 0;
-            transition: opacity 0.4s ease, color 0.5s ease;
-            pointer-events: none;
-        }
-
-        #speed-tier.show {
-            opacity: 1;
-        }
-
-        #vignette {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
-            opacity: 0;
-            transition: opacity 0.5s ease;
-        }
-
-        #close-flash {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            background: rgba(255, 255, 255, 0.08);
-            opacity: 0;
-            transition: opacity 0.1s ease;
-        }
-
-        .speed-badge {
-            position: absolute;
-            bottom: 20px;
-            left: 20px;
-            color: #555;
-            font-size: 13px;
-            pointer-events: none;
-            transition: color 0.5s ease;
-        }
-    </style>
+    /* ---------- Panels ---------- */
+    .screen {
+        position: fixed; inset: 0; z-index: 4; display: flex;
+        align-items: center; justify-content: center; padding: 16px;
+    }
+    .card {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+        padding: clamp(24px, 5vw, 44px) clamp(20px, 6vw, 56px); text-align: center; width: min(92vw, 430px);
+        box-shadow: 0 0 34px rgba(0, 229, 255, .18), inset 0 0 24px rgba(0, 229, 255, .05);
+        backdrop-filter: blur(6px); animation: rise .35s ease;
+    }
+    @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+    h1 {
+        font-size: clamp(30px, 7vw, 46px); letter-spacing: 4px; margin-bottom: 10px;
+        text-shadow: 0 0 16px rgba(0, 229, 255, .9), 0 0 42px rgba(0, 229, 255, .5);
+    }
+    h1.danger { text-shadow: 0 0 16px rgba(255, 51, 85, .9), 0 0 42px rgba(255, 51, 85, .5); }
+    .tag { color: var(--dim); font-size: clamp(14px, 3vw, 16px); line-height: 1.6; }
+    .stats {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin: 20px 0 4px;
+        font-size: 15px; color: var(--dim); text-align: left;
+    }
+    .stats b { color: var(--ink); float: right; font-variant-numeric: tabular-nums; }
+    .stats .full { grid-column: 1 / -1; text-align: center; font-size: 22px; color: var(--ink); }
+    .stats .full b { float: none; margin-left: 10px; }
+    .controls {
+        color: var(--dim); font-size: 13px; line-height: 1.8; margin-top: 18px;
+        padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12);
+    }
+    .controls kbd {
+        background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25);
+        border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 12px;
+    }
+    .btn {
+        margin-top: 26px; padding: 14px 44px; font: inherit; font-size: 18px; font-weight: 800;
+        letter-spacing: 3px; color: var(--cyan); background: transparent; cursor: pointer;
+        border: 2px solid var(--cyan); border-radius: 10px; touch-action: manipulation;
+        box-shadow: 0 0 12px rgba(0, 229, 255, .35), inset 0 0 10px rgba(0, 229, 255, .12);
+        transition: background .15s, color .15s, box-shadow .15s;
+    }
+    .btn:hover, .btn:focus-visible { background: var(--cyan); color: #001318; box-shadow: 0 0 24px rgba(0, 229, 255, .8); }
+    .btn:active { transform: translateY(1px); }
+    .hidden { display: none !important; }
+    .sr-only {
+        position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+        overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) {
+        .card, #score-display.bump { animation: none; }
+        #combo-display, #tier-banner { transition: none; }
+    }
+</style>
 </head>
 <body>
 
-    <div id="ui-layer">
-        <div id="score-display">Score: 0</div>
-        <div id="best-display" class="hidden">BEST: 0</div>
-        <div id="combo-display"></div>
-        <div id="speed-meter">
-            <span class="label">SPD</span>
-            <div class="bar"><div class="fill" id="speed-fill"></div></div>
-        </div>
-        <div id="speed-tier"></div>
-        <div id="vignette"></div>
-        <div id="close-flash"></div>
-        <div class="speed-badge" id="speed-badge"></div>
+<canvas id="game" role="img" aria-label="Neon Dasher game area. Dodge the red shapes and collect gold orbs."></canvas>
+<div id="vignette"></div>
+<div id="flash"></div>
 
-        <div id="start-screen">
-            <h1>NEON DASHER</h1>
-            <p>Dodge the <span class="danger">Red Obstacles</span></p>
-            <button class="btn" id="start-btn">PLAY</button>
-            <div class="controls" id="controls-hint"></div>
-        </div>
-
-        <div id="game-over-screen" class="hidden">
-            <h1>GAME OVER</h1>
-            <p>Score: <span id="final-score" class="highlight">0</span><br>
-               Best: <span id="best-score" class="highlight">0</span></p>
-            <button class="btn" id="restart-btn">RETRY</button>
-        </div>
+<div id="hud">
+    <div id="score-display" class="hidden">0</div>
+    <div id="best-display" class="hidden">BEST 0</div>
+    <div id="speed-meter" class="hidden" aria-hidden="true">
+        <span class="label">SPD</span>
+        <div class="bar"><div id="speed-fill"></div></div>
     </div>
+    <div id="combo-display"></div>
+    <div id="tier-banner"></div>
+    <div id="speed-badge" class="hidden"></div>
+</div>
+<button id="mute-btn" type="button" aria-label="Toggle sound" aria-pressed="false">SOUND ON</button>
 
-    <canvas id="gameCanvas"></canvas>
+<div class="screen" id="start-screen">
+    <div class="card" role="dialog" aria-labelledby="title">
+        <h1 id="title">NEON DASHER</h1>
+        <p class="tag">Dodge the <span style="color:var(--red)">red shapes</span>.<br>
+           Grab <span style="color:var(--gold)">gold orbs</span> to feed your combo.</p>
+        <button class="btn" id="start-btn" type="button">PLAY</button>
+        <div class="controls" id="controls-hint"></div>
+    </div>
+</div>
+
+<div class="screen hidden" id="pause-screen">
+    <div class="card" role="dialog" aria-labelledby="pause-title">
+        <h1 id="pause-title">PAUSED</h1>
+        <button class="btn" id="resume-btn" type="button">RESUME</button>
+        <div class="controls"><kbd>P</kbd> / <kbd>Esc</kbd> to resume · <kbd>M</kbd> sound</div>
+    </div>
+</div>
+
+<div class="screen hidden" id="game-over-screen">
+    <div class="card" role="dialog" aria-labelledby="over-title">
+        <h1 class="danger" id="over-title">GAME OVER</h1>
+        <div class="stats">
+            <div class="full">Score <b id="final-score">0</b></div>
+            <div>Best <b id="best-score">0</b></div>
+            <div>Time <b id="stat-time">0s</b></div>
+            <div>Dodged <b id="stat-dodged">0</b></div>
+            <div>Orbs <b id="stat-orbs">0</b></div>
+            <div>Max combo <b id="stat-combo">×0</b></div>
+        </div>
+        <button class="btn" id="restart-btn" type="button">RETRY</button>
+        <div class="controls" id="over-hint"></div>
+    </div>
+</div>
+
+<div class="sr-only" role="status" aria-live="polite" id="announcer"></div>
 
 <script>
 (() => {
     'use strict';
 
-    const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d');
+    /* ================= helpers / dom ================= */
+    const $ = id => document.getElementById(id);
+    const canvas = $('game'), ctx = canvas.getContext('2d');
+    const scoreEl = $('score-display'), bestEl = $('best-display'), comboEl = $('combo-display');
+    const fillEl = $('speed-fill'), tierEl = $('tier-banner'), badgeEl = $('speed-badge');
+    const vignetteEl = $('vignette'), flashEl = $('flash'), announcer = $('announcer');
+    const startScreen = $('start-screen'), pauseScreen = $('pause-screen'), overScreen = $('game-over-screen');
+    const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+    const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isTouch = matchMedia('(pointer: coarse)').matches;
 
-    const startScreen = document.getElementById('start-screen');
-    const gameOverScreen = document.getElementById('game-over-screen');
-    const scoreDisplay = document.getElementById('score-display');
-    const bestDisplay = document.getElementById('best-display');
-    const finalScoreEl = document.getElementById('final-score');
-    const bestScoreEl = document.getElementById('best-score');
-    const startBtn = document.getElementById('start-btn');
-    const restartBtn = document.getElementById('restart-btn');
-    const controlsHint = document.getElementById('controls-hint');
-    const comboDisplay = document.getElementById('combo-display');
+    $('controls-hint').innerHTML = isTouch
+        ? 'Drag to move · Tap to hop up<br>Grab gold orbs, dodge everything red'
+        : '<kbd>Space</kbd>/<kbd>W</kbd> hop up · <kbd>S</kbd> hop down · hold <kbd>↑</kbd><kbd>↓</kbd> to glide<br>'
+        + 'Mouse: drag to move, click to hop · <kbd>P</kbd> pause · <kbd>M</kbd> sound';
+    $('over-hint').innerHTML = isTouch ? 'Tap RETRY to run again' : '<kbd>Space</kbd> to retry';
 
-    const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-    controlsHint.innerHTML = isTouch
-        ? 'Tap to jump&nbsp;·&nbsp;Drag to move'
-        : 'Mouse: move&nbsp;·&nbsp;Click: jump<br>Keyboard: Space / ↑ to jump';
-
-    // UI Elements
-    const speedFill = document.getElementById('speed-fill');
-    const speedTierEl = document.getElementById('speed-tier');
-    const vignetteEl = document.getElementById('vignette');
-    const closeFlash = document.getElementById('close-flash');
-    const speedBadge = document.getElementById('speed-badge');
-
-    // Game State
-    let gameRunning = false;
-    let score = 0;
-    let speed = 5;
-    let animationId;
-    let lastTime = 0;
-    let spawnTimer = 0;
-    let highScore = +(localStorage.getItem('neon-dasher-best') || 0);
-    let combo = 0;
-    let comboTimer = 0;
-    let screenShake = 0;
-    let closeCallTimer = 0;
-    let currentTier = 0;
-    let baseHue = 180; // cyan
-
-    // Speed tiers (score thresholds at which the game intensifies)
-    const SPEED_TIERS = [
-        { score: 0,    label: '',          hue: 180, spawnMul: 1 },
-        { score: 500,  label: 'TURBO',     hue: 200, spawnMul: 0.85 },
-        { score: 1500, label: 'OVERDRIVE', hue: 270, spawnMul: 0.7 },
-        { score: 3000, label: 'HYPERSPEED',hue: 330, spawnMul: 0.55 },
-        { score: 5000, label: 'LUDICROUS', hue: 40,  spawnMul: 0.4 },
-        { score: 8000, label: 'IMPOSSIBLE',hue: 0,   spawnMul: 0.3 },
-    ];
-
-    // Player
-    const player = {
-        x: 50,
-        y: 0,
-        radius: 15,
-        targetY: 0,
-        color: '#0ff',
-        trail: [],
-        invincible: 0
+    /* ================= storage (never throws) ================= */
+    const store = {
+        get(k, fallback) { try { const v = localStorage.getItem(k); return v == null ? fallback : v; } catch { return fallback; } },
+        set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
     };
+    let best = Math.floor(+store.get('neon-dasher-best', '0')) || 0;
+    let muted = store.get('neon-dasher-muted', '0') === '1';
 
-    // Obstacles
-    let obstacles = [];
+    /* ================= audio: tiny synth, no assets ================= */
+    let audioCtx = null, master = null;
+    function ensureAudio() {
+        if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {}); return; }
+        try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            master = audioCtx.createGain(); master.gain.value = 0.16; master.connect(audioCtx.destination);
+        } catch { audioCtx = null; }
+    }
+    function tone(f0, f1, dur, type = 'square', vol = 0.5, when = 0) {
+        if (!audioCtx || muted) return;
+        const t = audioCtx.currentTime + when;
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, t);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(master); osc.start(t); osc.stop(t + dur + 0.02);
+    }
+    const PENTA = [523, 587, 659, 784, 880, 1047, 1175, 1319];
+    const sfxJump  = () => tone(280, 560, 0.12, 'square', 0.25);
+    const sfxDrop  = () => tone(420, 200, 0.10, 'square', 0.18);
+    const sfxPass  = c => tone(PENTA[Math.min(c, PENTA.length - 1) % PENTA.length], PENTA[Math.min(c, PENTA.length - 1) % PENTA.length] * 1.5, 0.08, 'square', 0.22);
+    const sfxOrb   = c => { const b = PENTA[Math.min(c, PENTA.length - 1) % PENTA.length]; tone(b, b, 0.09, 'sine', 0.5); tone(b * 1.5, b * 1.5, 0.14, 'sine', 0.5, 0.07); };
+    const sfxTier  = () => { tone(220, 880, 0.35, 'sawtooth', 0.3); tone(440, 1320, 0.35, 'square', 0.18, 0.05); };
+    const sfxBest  = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.16, 'sine', 0.4, i * 0.09));
+    const sfxDeath = () => { tone(300, 40, 0.6, 'sawtooth', 0.5); tone(150, 30, 0.7, 'square', 0.35, 0.05); };
+    const sfxClick = () => tone(660, 880, 0.07, 'sine', 0.35);
 
-    // Particles
-    let particles = [];
+    const muteBtn = $('mute-btn');
+    function paintMute() { muteBtn.textContent = muted ? 'SOUND OFF' : 'SOUND ON'; muteBtn.setAttribute('aria-pressed', String(muted)); }
+    function setMuted(m) { muted = m; store.set('neon-dasher-muted', m ? '1' : '0'); paintMute(); }
+    muteBtn.addEventListener('click', () => { ensureAudio(); setMuted(!muted); if (!muted) sfxClick(); muteBtn.blur(); });
+    paintMute();
 
-    // Background stars
-    let stars = [];
+    /* ================= tuning ================= */
+    const SPEED_START = 300, SPEED_MAX = 1500;       // px/sec (was 5..25 px/frame at 60fps)
+    const TIER_BUMP = 24;                            // px/sec granted on tier-up
+    const TIERS = [
+        { score: 0,    label: '',           hue: 190, spawnMul: 1 },
+        { score: 500,  label: 'TURBO',      hue: 210, spawnMul: 0.88 },
+        { score: 1500, label: 'OVERDRIVE',  hue: 275, spawnMul: 0.74 },
+        { score: 3000, label: 'HYPERSPEED', hue: 325, spawnMul: 0.62 },
+        { score: 5000, label: 'LUDICROUS',  hue: 38,  spawnMul: 0.5 },
+        { score: 8000, label: 'IMPOSSIBLE', hue: 350, spawnMul: 0.4 },
+    ];
+    const SHAPES = ['diamond', 'block', 'tri'];
 
-    // Resize Canvas
+    /* ================= state ================= */
+    let state = 'menu';            // menu | playing | paused | dead
+    let W = 0, H = 0, dpr = 1;
+    let score = 0, speed = SPEED_START, distance = 0, elapsed = 0;
+    let tier = 0, hue = TIERS[0].hue;
+    let combo = 0, comboTimer = 0, maxCombo = 0;
+    let dodged = 0, orbsGot = 0, newBestShown = false;
+    let shake = 0, flash = 0, dieAt = 0, bannerUntil = 0, bestAtStart = best;
+    let nextSpawnAt = 0, nextOrbAt = 0, time = 0;
+
+    const player = { x: 64, y: 0, targetY: 0, r: 15, trail: [], vy: 0 };
+    let obstacles = [], orbs = [], particles = [], floaters = [], stars = [];
+
+    /* glow sprite cache: fake glow via drawImage beats shadowBlur per shape */
+    const glowCache = new Map();
+    function glowSprite(color) {
+        let c = glowCache.get(color);
+        if (c) return c;
+        c = document.createElement('canvas'); c.width = c.height = 128;
+        const g = c.getContext('2d');
+        const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        grad.addColorStop(0, color); grad.addColorStop(0.35, color + '55'); grad.addColorStop(1, color + '00');
+        g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+        glowCache.set(color, c);
+        return c;
+    }
+    const PLAYER_GLOW = '#00e5ff', RED_GLOW = '#ff3355', GOLD_GLOW = '#ffcf3f';
+
+    function makeStars() {
+        stars = [];
+        const n = clamp(Math.round(W * H / 12000), 40, 140);
+        for (let i = 0; i < n; i++) {
+            const layer = Math.random();
+            stars.push({ x: Math.random() * W, y: Math.random() * H, size: 0.6 + layer * 1.8, f: 0.08 + layer * 0.3, a: 0.25 + layer * 0.7 });
+        }
+    }
+
     function resize() {
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-        // Reset player Y to center
-        if (!gameRunning) {
-            player.y = canvas.height / 2;
-            player.targetY = canvas.height / 2;
-        }
-        // Generate stars
-        if (stars.length === 0) {
-            for (let i = 0; i < 100; i++) {
-                stars.push({
-                    x: Math.random() * canvas.width,
-                    y: Math.random() * canvas.height,
-                    size: Math.random() * 2 + 1,
-                    speed: Math.random() * 0.5 + 0.1,
-                    brightness: Math.random() * 0.5 + 0.5
-                });
-            }
-        }
+        const oldW = W || innerWidth, oldH = H || innerHeight;
+        dpr = clamp(devicePixelRatio || 1, 1, 2);
+        W = innerWidth; H = innerHeight;
+        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+        canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+        player.x = clamp(W * 0.14, 48, 130);
+        player.y = clamp(player.y * H / oldH || H / 2, player.r, H - player.r);
+        player.targetY = clamp(player.targetY * H / oldH || H / 2, player.r, H - player.r);
+        for (const s of stars) { s.x *= W / oldW; s.y *= H / oldH; }
+        if (!stars.length) makeStars();
     }
-    window.addEventListener('resize', resize);
-    resize();
+    addEventListener('resize', resize);
 
-    // --- Input Handling ---
-    function movePlayer(dy) {
-        if (!gameRunning) return;
-        player.targetY += dy;
-        // Clamp to screen
-        if (player.targetY < player.radius) player.targetY = player.radius;
-        if (player.targetY > canvas.height - player.radius) player.targetY = canvas.height - player.radius;
+    /* ================= spawning (fair by construction) ================= */
+    function spawnIntervalSec() {
+        const t = (speed - SPEED_START) / (SPEED_MAX - SPEED_START);
+        return clamp(1.15 - t * 0.55, 0.55, 1.15) * TIERS[tier].spawnMul;
     }
-
-    // Touch
-    let touchStartY = 0;
-    let touchMoved = false;
-
-    canvas.addEventListener('touchstart', (e) => {
-        if (e.target === canvas) {
-            touchStartY = e.touches[0].clientY;
-            touchMoved = false;
+    function fairY(size) {
+        // Pick a Y that keeps a survivable gap from anything already near the spawn edge.
+        for (let tries = 0; tries < 8; tries++) {
+            const y = rand(size, H - size);
+            const blocked = obstacles.some(o => o.x > W - 260 && Math.abs(o.y - y) < (o.size + size) * 0.9);
+            if (!blocked) return y;
         }
-    }, {passive: false});
-
-    canvas.addEventListener('touchmove', (e) => {
-        if (e.target === canvas) {
-            e.preventDefault(); // Stop scrolling
-            const touchY = e.touches[0].clientY;
-            const diff = touchY - touchStartY;
-            movePlayer(diff);
-            touchStartY = touchY;
-            touchMoved = true;
-        }
-    }, {passive: false});
-
-    canvas.addEventListener('touchend', (e) => {
-        if (e.target === canvas) {
-            // Only tap (not drag) triggers the default jump
-            if (!touchMoved) movePlayer(-80);
-        }
-    }, {passive: false});
-
-    // Mouse (for testing on PC)
-    let mouseDown = false;
-    let mouseMoved = false;
-    canvas.addEventListener('mousedown', () => {
-        mouseDown = true;
-        mouseMoved = false;
-    });
-    window.addEventListener('mousemove', (e) => {
-        if (mouseDown && gameRunning) {
-            mouseMoved = true;
-            player.targetY = e.clientY;
-            if (player.targetY < player.radius) player.targetY = player.radius;
-            if (player.targetY > canvas.height - player.radius) player.targetY = canvas.height - player.radius;
-        }
-    });
-    window.addEventListener('mouseup', () => {
-        if (mouseDown && !mouseMoved && gameRunning) movePlayer(-80);
-        mouseDown = false;
-        mouseMoved = false;
-    });
-
-    // Keyboard
-    window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' || e.code === 'ArrowUp') {
-            e.preventDefault();
-            movePlayer(-80);
-        }
-    });
-
-    // --- Game Logic ---
-
+        return rand(H * 0.25, H * 0.75);
+    }
     function spawnObstacle() {
-        const tier = currentTier;
-        // Larger obstacles at higher tiers
-        const minSize = 30 + tier * 3;
-        const maxSize = 50 + tier * 6;
-        const size = minSize + Math.random() * (maxSize - minSize);
-        const x = canvas.width + 50;
-        const y = canvas.height / 2 + (Math.random() * canvas.height - canvas.height / 2);
-        
-        // Ensure obstacles don't spawn too close vertically to existing ones
-        let tooClose = false;
-        for (let obs of obstacles) {
-            if (Math.abs(obs.y - y) < size * 0.8) {
-                tooClose = true;
-                break;
-            }
-        }
-
-        if (!tooClose) {
-            // At higher tiers, obstacle color shifts toward orange/red
-            let color = '#f22';
-            if (tier >= 4) color = '#ff4400';
-            if (tier >= 5) color = '#ff0066';
-            obstacles.push({ x, y, size, color, passed: false });
-        }
+        const size = rand(34 + tier * 3, 56 + tier * 5);
+        obstacles.push({
+            x: W + size, y: clamp(fairY(size), size * .6, H - size * .6), size,
+            shape: SHAPES[(Math.random() * SHAPES.length) | 0],
+            rot: rand(0, Math.PI * 2), rotV: rand(-1.6, 1.6), passed: false,
+        });
+        distanceSpawnMark();
+    }
+    function distanceSpawnMark() { nextSpawnAt = distance + speed * spawnIntervalSec() * rand(0.9, 1.15); }
+    function spawnOrb() {
+        orbs.push({ x: W + 30, y: rand(50, H - 50), r: 13, bob: rand(0, 6.28) });
+        nextOrbAt = elapsed + rand(3.5, 7);
     }
 
-    function createParticles(x, y, color, count) {
+    /* ================= fx ================= */
+    function burst(x, y, color, n, power = 260) {
+        const count = reducedMotion ? Math.ceil(n / 3) : n;
         for (let i = 0; i < count; i++) {
-            particles.push({
-                x, y,
-                vx: (Math.random() - 0.5) * 8,
-                vy: (Math.random() - 0.5) * 8,
-                life: 1.0,
-                color: color
-            });
+            const a = rand(0, Math.PI * 2), v = rand(power * 0.2, power);
+            particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.35, 0.9), t: 0, color, r: rand(1.5, 3.5) });
         }
+        if (particles.length > 400) particles.splice(0, particles.length - 400);
+    }
+    function floater(x, y, text, color) {
+        floaters.push({ x, y, text, color, t: 0, life: 0.9 });
+        if (floaters.length > 12) floaters.shift();
+    }
+    function announce(msg) { announcer.textContent = msg; }
+
+    /* ================= input: one unified pointer path ================= */
+    const keysHeld = new Set();
+    let pointer = null; // {id, startY, startT, moved}
+
+    function clampTarget() { player.targetY = clamp(player.targetY, player.r, H - player.r); }
+    function hop(dy, sound) {
+        if (state !== 'playing') return;
+        player.targetY += dy; clampTarget();
+        if (sound === 'up') sfxJump(); else if (sound === 'down') sfxDrop();
     }
 
-    function getSpeedTier(s) {
-        let tier = 0;
-        for (let i = SPEED_TIERS.length - 1; i >= 0; i--) {
-            if (s >= SPEED_TIERS[i].score) { tier = i; break; }
+    canvas.addEventListener('pointerdown', e => {
+        ensureAudio();
+        if (state !== 'playing' || pointer) return;
+        canvas.setPointerCapture(e.pointerId);
+        pointer = { id: e.pointerId, startY: e.clientY, startT: performance.now(), moved: false };
+    });
+    canvas.addEventListener('pointermove', e => {
+        if (!pointer || e.pointerId !== pointer.id || state !== 'playing') return;
+        if (Math.abs(e.clientY - pointer.startY) > 10) pointer.moved = true;
+        player.targetY = e.clientY; clampTarget();
+    });
+    function pointerEnd(e) {
+        if (!pointer || e.pointerId !== pointer.id) return;
+        const quickTap = !pointer.moved && performance.now() - pointer.startT < 350;
+        pointer = null;
+        if (quickTap) hop(-70, 'up');
+    }
+    canvas.addEventListener('pointerup', pointerEnd);
+    canvas.addEventListener('pointercancel', pointerEnd);
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    addEventListener('keydown', e => {
+        if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+        ensureAudio();
+        if (e.code === 'KeyM' && !e.repeat) { setMuted(!muted); return; }
+        if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+            if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
+            return;
         }
-        return tier;
+        if (e.code === 'Space' || e.code === 'Enter') {
+            if ((state === 'menu' || state === 'dead') && !e.repeat) { startGame(); return; }
+            if (state === 'paused' && !e.repeat) { resumeGame(); return; }
+        }
+        if (state !== 'playing') return;
+        keysHeld.add(e.code);
+        if (e.repeat) return;
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') hop(-70, 'up');
+        else if (e.code === 'ArrowDown' || e.code === 'KeyS') hop(70, 'down');
+    });
+    addEventListener('keyup', e => keysHeld.delete(e.code));
+    document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
+    addEventListener('blur', () => { keysHeld.clear(); if (state === 'playing') pauseGame(); });
+
+    /* ================= game flow ================= */
+    function startGame() {
+        if (state === 'playing') return;      // one run, one loop — never double-start
+        ensureAudio();
+        if (document.activeElement) document.activeElement.blur();
+        obstacles = []; orbs = []; particles = []; floaters = [];
+        player.trail.length = 0;
+        player.y = player.targetY = H / 2;
+        score = 0; speed = SPEED_START; distance = 0; elapsed = 0;
+        tier = 0; hue = TIERS[0].hue;
+        combo = 0; comboTimer = 0; maxCombo = 0; dodged = 0; orbsGot = 0;
+        shake = 0; flash = 0; newBestShown = false; bestAtStart = best;
+        nextSpawnAt = speed * 0.9; nextOrbAt = 2.5;
+        keysHeld.clear(); pointer = null;
+        state = 'playing';
+        startScreen.classList.add('hidden'); overScreen.classList.add('hidden'); pauseScreen.classList.add('hidden');
+        scoreEl.classList.remove('hidden'); bestEl.classList.remove('hidden');
+        $('speed-meter').classList.remove('hidden'); $('speed-badge').classList.remove('hidden');
+        bestEl.textContent = `BEST ${best}`;
+        tierEl.classList.remove('show'); comboEl.classList.remove('show');
+        vignetteEl.style.opacity = '0'; flashEl.style.opacity = '0';
+        hudDirty = true;
+        announce('Game started. Dodge the red shapes.');
+        sfxClick();
+    }
+    function pauseGame() {
+        if (state !== 'playing') return;
+        state = 'paused'; keysHeld.clear(); pointer = null;
+        pauseScreen.classList.remove('hidden');
+        if (document.activeElement) document.activeElement.blur();
+        announce('Paused.');
+    }
+    function resumeGame() {
+        if (state !== 'paused') return;
+        state = 'playing'; pauseScreen.classList.add('hidden');
+        sfxClick();
+    }
+    function gameOver() {
+        state = 'dead'; dieAt = time;
+        burst(player.x, player.y, PLAYER_GLOW, 26, 340);
+        burst(player.x, player.y, RED_GLOW, 16, 260);
+        if (!reducedMotion) shake = 14;
+        sfxDeath();
+        const final = Math.floor(score);
+        if (final > best) { best = final; store.set('neon-dasher-best', String(best)); }
+        $('final-score').textContent = final;
+        $('best-score').textContent = best;
+        $('stat-time').textContent = elapsed.toFixed(1) + 's';
+        $('stat-dodged').textContent = dodged;
+        $('stat-orbs').textContent = orbsGot;
+        $('stat-combo').textContent = '×' + maxCombo;
+        announce(`Game over. Score ${final}. Best ${best}.`);
     }
 
-    function lerpColor(a, b, t) {
-        const ah = parseInt(a.slice(1), 16), bh = parseInt(b.slice(1), 16);
-        const ar = ah >> 16, ag = (ah >> 8) & 0xff, ab = ah & 0xff;
-        const br = bh >> 16, bg = (bh >> 8) & 0xff, bb = bh & 0xff;
-        const rr = Math.round(ar + (br - ar) * t);
-        const rg = Math.round(ag + (bg - ag) * t);
-        const rb = Math.round(ab + (bb - ab) * t);
-        return `rgb(${rr},${rg},${rb})`;
+    $('start-btn').addEventListener('click', startGame);
+    $('restart-btn').addEventListener('click', startGame);
+    $('resume-btn').addEventListener('click', resumeGame);
+
+    /* ================= update (delta-time, all units per-second) ================= */
+    function tierFor(s) {
+        let t = 0;
+        for (let i = TIERS.length - 1; i >= 0; i--) if (s >= TIERS[i].score) { t = i; break; }
+        return t;
     }
+    const shown = { score: -1, pct: -1, spd: -1, combo: -1, best: -1 };
+    let hudDirty = true;
 
-    function update() {
-        const displayScore = Math.floor(score / 10);
+    function update(dt) {
+        time += dt;
+        // ambient world always drifts (menu attract mode, death aftermath)
+        const worldSpeed = state === 'playing' ? speed : 50;
+        distance += worldSpeed * dt;
+        for (const s of stars) {
+            s.x -= worldSpeed * s.f * dt;
+            if (s.x < -2) { s.x = W + 2; s.y = Math.random() * H; }
+        }
+        updateFx(dt, state !== 'paused');
 
-        // Increase difficulty — smoother ramp with tier milestones
-        const tier = getSpeedTier(displayScore);
-        if (tier !== currentTier) {
-            currentTier = tier;
-            const ti = SPEED_TIERS[tier];
-            speed += 0.4 + tier * 0.1; // Small, steady speed bump on tier up
-            screenShake = 12;
-            // Show tier announcement
-            speedTierEl.textContent = ti.label;
-            speedTierEl.style.color = `hsl(${ti.hue}, 100%, 60%)`;
-            speedTierEl.classList.add('show');
-            setTimeout(() => speedTierEl.classList.remove('show'), 2000);
-            createParticles(player.x, player.y, `hsl(${ti.hue},100%,60%)`, 30);
+        if (state === 'menu') {
+            player.y = H / 2 + Math.sin(time * 1.6) * 10;
+            player.targetY = player.y;
+            pushTrail(dt);
+            return;
+        }
+        if (state === 'dead') {
+            if (time - dieAt > 0.75 && overScreen.classList.contains('hidden')) {
+                overScreen.classList.remove('hidden');
+                scoreEl.classList.add('hidden'); bestEl.classList.add('hidden');
+                $('speed-meter').classList.add('hidden'); $('speed-badge').classList.add('hidden');
+                comboEl.classList.remove('show'); tierEl.classList.remove('show');
+            }
+            return;
+        }
+        if (state !== 'playing') return;
+
+        elapsed += dt;
+        speed = Math.min(SPEED_MAX, speed + (10 + tier * 3) * dt);
+        score += dt * (4 + speed / SPEED_MAX * 10);   // ~6/s early, ~14/s late (old pacing)
+
+        // tier flow
+        const t = tierFor(Math.floor(score));
+        if (t !== tier) {
+            tier = t;
+            speed = Math.min(SPEED_MAX, speed + TIER_BUMP);
+            const ti = TIERS[tier];
+            if (ti.label) {
+                tierEl.textContent = ti.label;
+                tierEl.style.color = `hsl(${ti.hue} 100% 65%)`;
+                tierEl.classList.add('show');
+                bannerUntil = time + 1.8;
+                announce(`${ti.label} tier reached. Speed increased.`);
+                sfxTier();
+            }
+            if (!reducedMotion) shake = Math.max(shake, 8);
+            burst(player.x, player.y, `hsl(${ti.hue} 100% 65%)`, 24, 300);
+            hudDirty = true;
+        }
+        if (tierEl.classList.contains('show') && time > bannerUntil) tierEl.classList.remove('show');
+        // hue eases toward tier hue (shortest path) — computed only, no DOM writes
+        let dh = TIERS[tier].hue - hue;
+        if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+        hue = (hue + dh * Math.min(1, dt * 2) + 360) % 360;
+
+        // keyboard glide while held
+        const keySpeed = 950;
+        if (keysHeld.has('ArrowUp') || keysHeld.has('KeyW')) player.targetY -= keySpeed * dt;
+        if (keysHeld.has('ArrowDown') || keysHeld.has('KeyS')) player.targetY += keySpeed * dt;
+        clampTarget();
+
+        // framerate-independent smoothing
+        const prevY = player.y;
+        const k = 1 - Math.exp(-dt * (reducedMotion ? 40 : 14));
+        player.y += (player.targetY - player.y) * k;
+        player.vy = dt > 0 ? (player.y - prevY) / dt : 0;
+        pushTrail(dt);
+
+        // combo decay
+        if (comboTimer > 0) {
+            comboTimer -= dt;
+            if (comboTimer <= 0) { combo = 0; shown.combo = -1; }
         }
 
-        // Base ramp: slower per-frame increase plus tiny tier bonus, capped at the meter max
-        speed += 0.004 + tier * 0.001;
-        if (speed > 25) speed = 25;
-
-        score++;
-        scoreDisplay.innerText = `Score: ${displayScore}`;
-
-        // Smooth player movement (Lerp)
-        player.y += (player.targetY - player.y) * 0.15;
-
-        // Hue shift with speed
-        const hueShift = (speed - 5) * 4;
-        baseHue = 180 + hueShift % 360;
-
-        // Speed meter
-        const maxSpeed = 25;
-        const pct = Math.min(speed / maxSpeed, 1) * 100;
-        speedFill.style.width = pct + '%';
-        const tierHue = SPEED_TIERS[currentTier].hue;
-        speedFill.style.background = `hsl(${tierHue}, 100%, 55%)`;
-        speedFill.style.boxShadow = `0 0 8px hsl(${tierHue}, 100%, 55%)`;
-        speedBadge.textContent = `SPD ${speed.toFixed(1)}`;
-        speedBadge.style.color = `hsl(${tierHue}, 80%, 50%)`;
-
-        // Vignette intensity
-        vignetteEl.style.opacity = Math.min((speed - 8) * 0.05, 0.6);
-
-        // Combo system — comboTimer counts down after each passed obstacle
-        comboTimer--;
-        if (comboTimer <= 0) {
-            combo = 0;
-            comboDisplay.classList.remove('show');
-        } else {
-            comboDisplay.innerText = `COMBO x${combo}`;
-            comboDisplay.classList.add('show');
-        }
-
-        // Spawn obstacles — faster at higher tiers
-        const spawnThreshold = (50 - speed * 2) * SPEED_TIERS[currentTier].spawnMul;
-        spawnTimer++;
-        if (spawnTimer > Math.max(spawnThreshold, 8)) {
-            spawnTimer = 0;
+        // spawning by distance covered — spacing is speed-proof
+        if (distance >= nextSpawnAt) {
             spawnObstacle();
-            // At high tiers, sometimes spawn extras
-            if (currentTier >= 3 && Math.random() < 0.3) {
-                spawnObstacle();
-            }
+            if (tier >= 3 && Math.random() < 0.25) spawnObstacle(); // fairY still guards the gap
         }
+        if (elapsed >= nextOrbAt) spawnOrb();
 
-        // Close call flash decay
-        if (closeCallTimer > 0) {
-            closeCallTimer--;
-            closeFlash.style.opacity = String(closeCallTimer / 8);
-        }
-
-        // Update Obstacles
+        // obstacles
         for (let i = obstacles.length - 1; i >= 0; i--) {
-            let obs = obstacles[i];
-            obs.x -= speed;
-
-            // Collision Detection
-            const dx = player.x - obs.x;
-            const dy = player.y - obs.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const minDist = player.radius + obs.size / 2;
-
-            if (dist < minDist) {
-                gameOver();
-                return;
+            const o = obstacles[i];
+            const prevX = o.x;
+            o.x -= speed * dt;
+            o.rot += o.rotV * dt;
+            const r = o.size * 0.38;                       // forgiving hitbox (inscribed radius)
+            const dx = player.x - o.x, dy = player.y - o.y;
+            const hitR = player.r + r;
+            if (dx * dx + dy * dy < hitR * hitR) { gameOver(); return; }
+            // swept pass check: crossed the player's column this step
+            if (!o.passed && prevX >= player.x && o.x < player.x) {
+                o.passed = true; dodged++;
+                combo++; maxCombo = Math.max(maxCombo, combo); comboTimer = 2;
+                const close = Math.abs(dy) < hitR * 1.9;
+                const bonus = 10 + Math.min(combo, 10) * 2 + (close ? 15 : 0);
+                score += bonus;
+                floater(player.x + 24, player.y - 24, close ? `+${bonus} CLOSE!` : `+${bonus}`, close ? '#ffcf3f' : '#9db4c6');
+                if (close && !reducedMotion) flash = 1;
+                sfxPass(combo);
+                if (combo >= 3) scoreEl.classList.remove('bump'), void scoreEl.offsetWidth, scoreEl.classList.add('bump');
             }
-
-            // Close call detection — flash when obstacle passes player
-            if (!obs.passed && obs.x < player.x - obs.size / 2) {
-                obs.passed = true;
-                // Each cleanly dodged obstacle extends the combo window (~1.5s)
-                combo++;
-                comboTimer = 90;
-                if (dist < minDist * 2.5) {
-                    closeCallTimer = 8;
-                }
-            }
-
-            // Remove off-screen
-            if (obs.x < -100) {
-                obstacles.splice(i, 1);
-            }
+            if (o.x < -o.size * 2) obstacles.splice(i, 1);
         }
 
-        // Update Particles
+        // orbs
+        for (let i = orbs.length - 1; i >= 0; i--) {
+            const o = orbs[i];
+            o.x -= speed * dt; o.bob += dt * 3;
+            const dx = player.x - o.x, dy = player.y - (o.y + Math.sin(o.bob) * 4);
+            if (dx * dx + dy * dy < (player.r + o.r + 4) ** 2) {
+                orbs.splice(i, 1); orbsGot++;
+                combo++; maxCombo = Math.max(maxCombo, combo); comboTimer = 2.5;
+                const bonus = 25 + Math.min(combo, 10) * 5;
+                score += bonus;
+                floater(o.x, o.y - 20, `+${bonus}`, '#ffcf3f');
+                burst(o.x, o.y, GOLD_GLOW, 14, 220);
+                sfxOrb(combo);
+            } else if (o.x < -40) orbs.splice(i, 1);
+        }
+
+        // new-best celebration (once per run)
+        if (!newBestShown && bestAtStart > 0 && Math.floor(score) > bestAtStart) {
+            newBestShown = true;
+            floater(player.x + 30, player.y - 44, 'NEW BEST!', '#ffcf3f');
+            sfxBest();
+            bestEl.innerHTML = '<span class="new-best">NEW BEST!</span>';
+            shown.best = -2;
+        }
+
+        updateHud();
+    }
+
+    function pushTrail(dt) {
+        player.trail.push({ x: player.x - player.r * 0.6, y: player.y, t: 0 });
+        const life = reducedMotion ? 0.12 : 0.28;
+        for (let i = player.trail.length - 1; i >= 0; i--) {
+            player.trail[i].t += dt;
+            if (player.trail[i].t > life) player.trail.splice(i, 1);
+        }
+    }
+
+    function updateFx(dt, animate) {
+        if (!animate) return;
         for (let i = particles.length - 1; i >= 0; i--) {
-            let p = particles[i];
-            p.x += p.vx;
-            p.y += p.vy;
-            p.life -= 0.05;
-            if (p.life <= 0) particles.splice(i, 1);
+            const p = particles[i]; p.t += dt;
+            if (p.t >= p.life) { particles.splice(i, 1); continue; }
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            p.vx *= Math.exp(-dt * 2.2); p.vy = p.vy * Math.exp(-dt * 2.2) + 140 * dt;
         }
+        for (let i = floaters.length - 1; i >= 0; i--) {
+            const f = floaters[i]; f.t += dt;
+            if (f.t >= f.life) floaters.splice(i, 1);
+        }
+        if (shake > 0) { shake *= Math.exp(-dt * 6); if (shake < 0.4) shake = 0; }
+        if (flash > 0) { flash = Math.max(0, flash - dt * 5); flashEl.style.opacity = reducedMotion ? '0' : String(flash * 0.5); }
+    }
 
-        // Screen shake decay
-        if (screenShake > 0) {
-            screenShake *= 0.9;
-            if (screenShake < 0.5) screenShake = 0;
+    /* DOM writes only when the displayed value actually changes */
+    function updateHud() {
+        const s = Math.floor(score);
+        if (hudDirty || s !== shown.score) { scoreEl.textContent = s; shown.score = s; }
+        const pct = Math.round((speed - SPEED_START) / (SPEED_MAX - SPEED_START) * 100);
+        if (hudDirty || pct !== shown.pct) {
+            shown.pct = pct;
+            fillEl.style.width = pct + '%';
+            const c = `hsl(${Math.round(hue)} 100% 58%)`;
+            fillEl.style.background = c; fillEl.style.boxShadow = `0 0 8px ${c}`;
+            if (pct % 10 === 0) vignetteEl.style.opacity = String(clamp((speed - 700) / 900, 0, 0.55));
         }
+        const spd = Math.round(speed / 10);
+        if (hudDirty || spd !== shown.spd) { shown.spd = spd; badgeEl.textContent = `SPD ${(speed / 100).toFixed(1)}`; }
+        if (hudDirty || combo !== shown.combo) {
+            shown.combo = combo;
+            if (combo >= 2) { comboEl.textContent = `COMBO ×${combo}`; comboEl.classList.add('show'); }
+            else comboEl.classList.remove('show');
+        }
+        if (hudDirty && bestAtStart > 0 && !newBestShown) { bestEl.textContent = `BEST ${bestAtStart}`; shown.best = bestAtStart; }
+        hudDirty = false;
+    }
+
+    /* ================= draw ================= */
+    function drawGlow(x, y, size, sprite) { ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size); }
+
+    function drawShape(o) {
+        const s = o.size / 2;
+        ctx.beginPath();
+        if (o.shape === 'diamond') {
+            ctx.moveTo(0, -s); ctx.lineTo(s, 0); ctx.lineTo(0, s); ctx.lineTo(-s, 0);
+        } else if (o.shape === 'block') {
+            ctx.rect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6);
+        } else {
+            ctx.moveTo(0, -s); ctx.lineTo(s * 0.9, s * 0.8); ctx.lineTo(-s * 0.9, s * 0.8);
+        }
+        ctx.closePath();
     }
 
     function draw() {
-        // Clear Screen
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'; // Trail effect
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#030308';
+        ctx.fillRect(0, 0, W, H);
 
-        // Apply screen shake
         ctx.save();
-        if (screenShake > 0) {
-            const shakeX = (Math.random() - 0.5) * screenShake * 2;
-            const shakeY = (Math.random() - 0.5) * screenShake * 2;
-            ctx.translate(shakeX, shakeY);
+        if (shake > 0 && !reducedMotion) {
+            ctx.translate(rand(-shake, shake), rand(-shake, shake));
         }
 
-        // Draw Background Grid — color shifts with speed
-        drawGrid();
+        // scrolling grid (offset follows distance — it used to be frozen)
+        ctx.strokeStyle = `hsla(${Math.round(hue)} 100% 60% / 0.07)`;
+        ctx.lineWidth = 1;
+        const gs = 52, offX = -(distance % gs);
+        ctx.beginPath();
+        for (let x = offX; x < W; x += gs) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+        for (let y = gs; y < H; y += gs) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+        ctx.stroke();
 
-        // Draw Stars
-        drawStars();
-
-        // Draw Particles
-        particles.forEach(p => {
-            ctx.globalAlpha = p.life;
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-            ctx.fill();
-        });
+        // stars
+        ctx.fillStyle = '#cfe9ff';
+        for (const s of stars) {
+            ctx.globalAlpha = s.a;
+            ctx.fillRect(s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+        }
         ctx.globalAlpha = 1;
 
-        // Draw Player Trail — longer at higher speed
-        if (gameRunning) {
-            player.trail.push({ x: player.x, y: player.y });
-            const maxTrail = 10 + Math.floor((speed - 5) * 2);
-            while (player.trail.length > maxTrail) player.trail.shift();
-
-            player.trail.forEach((t, i) => {
-                const alpha = 0.3 + (i / maxTrail) * 0.5;
-                ctx.globalAlpha = alpha;
-                ctx.fillStyle = player.color;
-                ctx.beginPath();
-                ctx.arc(t.x, t.y, player.radius * (i / maxTrail), 0, Math.PI * 2);
-                ctx.fill();
-            });
-            ctx.globalAlpha = 1;
+        // orbs
+        for (const o of orbs) {
+            const y = o.y + Math.sin(o.bob) * 4;
+            drawGlow(o.x, y, 64, glowSprite(GOLD_GLOW));
+            ctx.fillStyle = GOLD_GLOW;
+            ctx.beginPath(); ctx.arc(o.x, y, o.r * 0.55, 0, 6.2832); ctx.fill();
+            ctx.fillStyle = '#fff6d8';
+            ctx.beginPath(); ctx.arc(o.x, y, o.r * 0.28, 0, 6.2832); ctx.fill();
         }
 
-        // Draw Player — glow intensifies with speed
-        const glowSize = 20 + (speed - 5) * 3;
-        ctx.shadowBlur = glowSize;
-        ctx.shadowColor = player.color;
-        ctx.fillStyle = player.color;
-        ctx.beginPath();
-        ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        // obstacles: cheap sprite glow + flat shape + hot core (no shadowBlur storm)
+        for (const o of obstacles) {
+            drawGlow(o.x, o.y, o.size * 3.4, glowSprite(RED_GLOW));
+            ctx.save();
+            ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+            ctx.fillStyle = '#ff3355';
+            drawShape(o); ctx.fill();
+            ctx.fillStyle = '#ffe3ea';
+            ctx.beginPath(); ctx.arc(0, 0, o.size * 0.09, 0, 6.2832); ctx.fill();
+            ctx.restore();
+        }
 
-        // Draw Eyes on player
-        ctx.fillStyle = '#000';
-        const eyeOffset = 5;
-        ctx.beginPath();
-        ctx.arc(player.x - eyeOffset, player.y - 3, 3, 0, Math.PI * 2);
-        ctx.arc(player.x + eyeOffset, player.y - 3, 3, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Draw Obstacles — glow and size based on tier
-        obstacles.forEach(obs => {
-            const tier = currentTier;
-            ctx.shadowBlur = 15 + tier * 3;
-            ctx.shadowColor = obs.color;
-            ctx.fillStyle = obs.color;
-
-            ctx.beginPath();
-            ctx.moveTo(obs.x, obs.y - obs.size / 2);
-            ctx.lineTo(obs.x + obs.size / 2, obs.y);
-            ctx.lineTo(obs.x, obs.y + obs.size / 2);
-            ctx.lineTo(obs.x - obs.size / 2, obs.y);
-            ctx.closePath();
-            ctx.fill();
-            
-            // Inner core — larger at higher tiers
-            const coreSize = obs.size / 4 + tier * 0.5;
-            ctx.fillStyle = '#fff';
-            ctx.beginPath();
-            ctx.arc(obs.x, obs.y, coreSize, 0, Math.PI * 2);
-            ctx.fill();
-
-            // At high tiers, add trailing particles to obstacles
-            if (tier >= 2 && Math.random() < 0.4) {
-                ctx.globalAlpha = 0.4;
-                ctx.fillStyle = obs.color;
-                ctx.beginPath();
-                ctx.arc(obs.x + obs.size / 2, obs.y + (Math.random() - 0.5) * 4, 2, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.globalAlpha = 1;
+        // player (hidden after death — it exploded)
+        if (state !== 'dead') {
+            for (const t of player.trail) {
+                const a = 1 - t.t / (reducedMotion ? 0.12 : 0.28);
+                ctx.globalAlpha = a * 0.35;
+                ctx.fillStyle = PLAYER_GLOW;
+                ctx.beginPath(); ctx.arc(t.x, t.y, player.r * a, 0, 6.2832); ctx.fill();
             }
-            ctx.shadowBlur = 0;
-        });
+            ctx.globalAlpha = 1;
+            if (!reducedMotion) drawGlow(player.x, player.y, 110, glowSprite(PLAYER_GLOW));
+            ctx.fillStyle = PLAYER_GLOW;
+            ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, 6.2832); ctx.fill();
+            ctx.fillStyle = '#eaffff';
+            ctx.beginPath(); ctx.arc(player.x, player.y, player.r * 0.45, 0, 6.2832); ctx.fill();
+            // eyes look along velocity
+            const look = clamp(player.vy / 900, -1, 1) * 3;
+            ctx.fillStyle = '#02141a';
+            ctx.beginPath(); ctx.arc(player.x - 5, player.y - 3 + look, 2.6, 0, 6.2832); ctx.fill();
+            ctx.beginPath(); ctx.arc(player.x + 5, player.y - 3 + look, 2.6, 0, 6.2832); ctx.fill();
+        }
 
+        // particles
+        for (const p of particles) {
+            ctx.globalAlpha = 1 - p.t / p.life;
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // score floaters
+        ctx.font = '700 15px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'left';
+        for (const f of floaters) {
+            const a = 1 - f.t / f.life;
+            ctx.globalAlpha = a;
+            ctx.fillStyle = f.color;
+            ctx.fillText(f.text, f.x, f.y - (reducedMotion ? 0 : f.t * 34));
+        }
+        ctx.globalAlpha = 1;
         ctx.restore();
     }
 
-    function drawGrid() {
-        const hue = baseHue;
-        ctx.strokeStyle = `hsla(${hue}, 100%, 60%, 0.05)`;
-        ctx.lineWidth = 1;
-        
-        const gridSize = 50;
-        const offsetX = -player.x % gridSize;
-        const offsetY = -player.y % gridSize;
-
-        for (let x = offsetX; x < canvas.width; x += gridSize) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, canvas.height);
-            ctx.stroke();
-        }
-
-        for (let y = offsetY; y < canvas.height; y += gridSize) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(canvas.width, y);
-            ctx.stroke();
-        }
-    }
-
-    function drawStars() {
-        stars.forEach(star => {
-            ctx.globalAlpha = star.brightness;
-            ctx.fillStyle = '#fff';
-            ctx.beginPath();
-            ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Move stars slowly
-            star.y += star.speed;
-            if (star.y > canvas.height) {
-                star.y = 0;
-                star.x = Math.random() * canvas.width;
-            }
-        });
-        ctx.globalAlpha = 1;
-    }
-
-    function gameLoop(timestamp) {
-        if (!gameRunning) return;
-
-        update();
+    /* ================= main loop: always rendering, dt-driven ================= */
+    let lastTs = 0;
+    function loop(ts) {
+        requestAnimationFrame(loop);
+        const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 1 / 30) : 0;
+        lastTs = ts;
+        if (state !== 'paused') update(dt);
         draw();
-        animationId = requestAnimationFrame(gameLoop);
     }
 
-    function gameOver() {
-        gameRunning = false;
-        createParticles(player.x, player.y, '#f22', 20);
-        createParticles(player.x, player.y, '#0ff', 10);
-        
-        // Draw one last frame
-        draw();
-        
-        const final = Math.floor(score / 10);
-        if (final > highScore) {
-            highScore = final;
-            localStorage.setItem('neon-dasher-best', String(highScore));
-        }
-
-        setTimeout(() => {
-            finalScoreEl.innerText = final;
-            bestScoreEl.innerText = highScore;
-            gameOverScreen.classList.remove('hidden');
-            scoreDisplay.classList.add('hidden');
-            bestDisplay.classList.add('hidden');
-        }, 500);
-    }
-
-    function startGame() {
-        startScreen.classList.add('hidden');
-        gameOverScreen.classList.add('hidden');
-        scoreDisplay.classList.remove('hidden');
-        if (highScore > 0) {
-            bestDisplay.textContent = `BEST: ${highScore}`;
-            bestDisplay.classList.remove('hidden');
-        }
-        
-        obstacles = [];
-        particles = [];
-        player.trail = [];
-        score = 0;
-        speed = 5;
-        spawnTimer = 0;
-        combo = 0;
-        comboTimer = 0;
-        screenShake = 0;
-        closeCallTimer = 0;
-        currentTier = 0;
-        baseHue = 180;
-        speedFill.style.width = '0%';
-        speedTierEl.classList.remove('show');
-        vignetteEl.style.opacity = '0';
-        player.y = canvas.height / 2;
-        player.targetY = canvas.height / 2;
-        
-        gameRunning = true;
-        lastTime = performance.now();
-        gameLoop(lastTime);
-    }
-
-    startBtn.addEventListener('click', startGame);
-    restartBtn.addEventListener('click', startGame);
-
+    resize();
+    player.x = clamp(W * 0.14, 48, 130);
+    player.y = player.targetY = H / 2;
+    if (best > 0) { bestEl.textContent = `BEST ${best}`; }
+    requestAnimationFrame(loop);
 })();
 </script>
 </body>
