@@ -344,7 +344,11 @@
             const blocked = obstacles.some(o => o.x > W - 260 && Math.abs(o.y - y) < (o.size + size) * 0.9);
             if (!blocked) return y;
         }
-        return rand(H * 0.25, H * 0.75);
+        // Fallback: the candidate farthest from every obstacle near the spawn edge.
+        const near = obstacles.filter(o => o.x > W - 260);
+        const candidates = [size, H * 0.25, H * 0.5, H * 0.75, H - size];
+        return candidates.reduce((a, b) =>
+            Math.min(...near.map(o => Math.abs(o.y - b)), Infinity) > Math.min(...near.map(o => Math.abs(o.y - a)), Infinity) ? b : a);
     }
     function spawnObstacle() {
         const size = rand(34 + tier * 3, 56 + tier * 5);
@@ -621,7 +625,7 @@
         }
 
         // new-best celebration (once per run)
-        if (!newBestShown && bestAtStart > 0 && Math.floor(score) > bestAtStart) {
+        if (!newBestShown && Math.floor(score) > Math.max(bestAtStart, 50)) {
             newBestShown = true;
             floater(player.x + 30, player.y - 44, 'NEW BEST!', '#ffcf3f');
             sfxBest();
@@ -676,7 +680,7 @@
             if (combo >= 2) { comboEl.textContent = `COMBO ×${combo}`; comboEl.classList.add('show'); }
             else comboEl.classList.remove('show');
         }
-        if (hudDirty && bestAtStart > 0 && !newBestShown) { bestEl.textContent = `BEST ${bestAtStart}`; shown.best = bestAtStart; }
+        if (hudDirty && !newBestShown) { bestEl.textContent = `BEST ${bestAtStart}`; shown.best = bestAtStart; }
         hudDirty = false;
     }
 
